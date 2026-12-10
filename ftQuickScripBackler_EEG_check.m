@@ -10,7 +10,7 @@ end
 
 
 
-addpath("/Users/ales/git/fieldtrip-aleslab-fork");
+addpath("/home/backler/fieldtrip-aleslab-fork");
 addpath(genpath(current_dir));
 ft_defaults;
 
@@ -19,10 +19,10 @@ ft_defaults;
 % cfg.dataset   =  fullfile(current_dir,'data','test_audio_triggers.bdf')
 % cfg.dataset   =  fullfile(current_dir,'data','test_alpha_with_displayed.bdf')
 
-datadir = '/Users/ales/projects/backler_ssvep/03 EEG PILOT/01 Raw Data/EEG/'
+datadir = '/home/backler/git/eegData'
 
-cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261009.bdf');
-
+cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261022.bdf');
+%cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261009.bdf');
 %These paramaters are going to be applied to the raw continous data
 %before clipping out trials. 
 
@@ -95,7 +95,7 @@ nEegChan = length(eegChan);
 %Next resample the data so we have an integer number of samples per cycle.
 
 %Lets read it from the data file 
-ptbCorgiInfo = load("/Users/ales/projects/backler_ssvep/03 EEG PILOT/01 Raw Data/Behaviour/P1/avEEGpilot_S001_expPilot_20261009_115133.mat")
+ptbCorgiInfo = load("/home/backler/git/psychtoolboxProjects/ptbCorgi/Data/avEEGpilot_S001_expPilot_20261009_115133.mat");
 
 % ptbCorgiInfo = load("/Users/ales/projects/backler_ssvep/03 EEG PILOT/01 Raw Data/Behaviour/P2/avEEGpilot_S002_expPilot_20261009_150832.mat");
 
@@ -107,6 +107,24 @@ cfg.newFs = actualFrameRate*6; %Integer number of samples per monitor refresh
 %We are going to resample the data to be an integer number of samples per
 %cycle with a fixed time from the cycle start tag. 
 data = resample_steadystate(cfg,data);
+
+cfg.layout = 'biosemi128.lay';
+cfg.method = 'distance';
+cfg.neighbours = ft_prepare_neighbours(cfg, data);
+
+cfg.method = 'summary';
+cfg.keepchannel = 'repair'; % had to modify ft_rejectvisual line 343 so that layout was taken into account
+[data] = ft_rejectvisual(cfg, data); % if I want to change the way how the channels are interpolated then will have to do channel repair separately (will also not have to change the rejectvisual function)
+
+
+ cfg.channel =  {'C28','C29','C30','C16','C17','C18','C4','C21','D4','D23','D19','A1','B22','B26','B4','A19','A7','A15','A23','A28','EXG2', 'EXG3','EXG4'}; % {'fp1','fp2','p4','fz','f3','t7','c3','cz','c4','t8','p4','pz','p3','o1','oz','o2'}
+ cfg.viewmode = 'vertical';
+ cfg = ft_databrowser(cfg,data);
+ cfg.artfctdef.reject = 'complete';
+ 
+ [cleanData] = ft_rejectartifact(cfg, data);
+ 
+
 
 
 %Now that we have cycles with an equal number of samples we can combine the
@@ -123,8 +141,7 @@ cfg.epochdur   = 10*(24/actualFrameRate);
 % 
 data = create_epochs(cfg,data);
 
-
-%DO EPOCH ARTIFACT REJECTION HERE
+%% Interpolation and epoch rejection....
 
 % cfg.vartrllength = 2;
 % [timelockEpoch] = ft_timelockanalysis(cfg, data);
@@ -132,6 +149,8 @@ data = create_epochs(cfg,data);
 %remove the extra channels. 
 cfg.channel =  {'eeg'};%{'all','-unkown','-GSR1', '-GSR2','-Erg2','-Resp','-Plet','-Temp', '-Status'};
 dataEeg = ft_selectdata(cfg,data);
+
+
 %Do the steadystate analysis
 cfg.f1hz = actualFrameRate/24; %TODO: pull this from session files. 
 cfg.f2hz = actualFrameRate/30;
