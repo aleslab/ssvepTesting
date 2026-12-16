@@ -19,16 +19,27 @@ ft_defaults;
 % cfg.dataset   =  fullfile(current_dir,'data','test_audio_triggers.bdf')
 % cfg.dataset   =  fullfile(current_dir,'data','test_alpha_with_displayed.bdf')
 
-datadir = '/home/backler/git/eegData'
 
-cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261022.bdf');
+dataDir = '/home/backler/git/eegData/Raw';
+dataOut = '/home/backler/git/eegData/Clean';
+%eegFiles = dir([dataDir '*.bdf']);
+eegFiles = dir(fullfile(dataDir, '*.bdf'));
+
+
+% Check that files were found
+if isempty(eegFiles)
+    error('No BDF files found in %s', dataDir);
+end
+
+% Make a loop after I fix the preprocessing step....
+cfg.dataset = fullfile(eegFiles(1).folder, eegFiles(1).name);
+
+%cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261022.bdf');
 %cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261009.bdf');
 %These paramaters are going to be applied to the raw continous data
 %before clipping out trials. 
 
-% data.trial{1} = abs(data.trial{1})
-
-
+%data.trial{1} = abs(data.trial{1})
 
 
 %Next were going to cut out the trials. Doing this in a second step to
@@ -42,29 +53,32 @@ cfg.trialdef.ssvepTagVal = 1; %event value to use to video ssvep cycles
 % organizing for fieldtrip. 
 cfg.trialfun = 'trialfun_ssvep'; 
 
-%First define the trials:
+% First define the trials:
 [cfg] = ft_definetrial(cfg);
-%Now take the trials out of the cfg structure
-trl = cfg.trl; 
 
+Now take the trials out of the cfg structure%
+trl = cfg.trl;
+
+% Trials here gives the number of cycles (56 per trial)
+fprintf('Number of trials: %d\n', size(trl,1));
+fprintf('Samples per trial: %d\n', round(mean(trl(:,2)-trl(:,1))));
 
 cfg.demean        ='no'; % useless with detrend. applies baseline correction to the entire trial by default (or to the specified window in cfg.baselinewindow)
 cfg.reref         = 'yes';
 cfg.refchannel    = {'A1','-EXG1', '-EXG2', '-EXG3','-EXG4','-EXG5','-EXG6','-EXG7','-EXG8', '-Status'}; % A3 = CPz / use Cz = A1
 cfg.lpfilter  = 'yes';
-cfg.lpfreq = 85; % screen 85Hz ...  49 would really clear noise, not 85
+cfg.lpfreq = 75; % screen 75Hz ...  49 would really clear noise, not 85
 cfg.hpfreq = 1;
 cfg.hpfilter = 'no'; % does NOT work anyway
 cfg.detrend = 'yes';
 
 [data] = ft_preprocessing(cfg); %Load the data and do the above steps. 
 
-
-
 %Need to reset the config for redefining the trials 
 %I don't remember why. 
 cfg = [];
 cfg.trl = trl;
+
 %And finally cut the trials out of the already loaded data. 
 data = ft_redefinetrial(cfg,data);
 
@@ -95,66 +109,89 @@ nEegChan = length(eegChan);
 %Next resample the data so we have an integer number of samples per cycle.
 
 %Lets read it from the data file 
-ptbCorgiInfo = load("/home/backler/git/psychtoolboxProjects/ptbCorgi/Data/avEEGpilot_S001_expPilot_20261009_115133.mat");
+%ptbCorgiInfo = load("/home/backler/git/psychtoolboxProjects/ptbCorgi/Data/avEEGpilot_S001_expPilot_20261009_115133.mat");
 
-% ptbCorgiInfo = load("/Users/ales/projects/backler_ssvep/03 EEG PILOT/01 Raw Data/Behaviour/P2/avEEGpilot_S002_expPilot_20261009_150832.mat");
+ptbCorgiInfo = load("/home/backler/git/psychtoolboxProjects/ptbCorgi/Data/avEEG_S007_exp_20261104_141149.mat");
 
 actualFrameRate = ptbCorgiInfo.sessionInfo.expInfo.monRefresh;
 
 
 cfg.newFs = actualFrameRate*6; %Integer number of samples per monitor refresh
+cfg.trialdef.epochLength = 10*(24/actualFrameRate); % size of the window for cutting trials (in seconds)
+cfg.trialdef.preStimDuration =  5*(24/actualFrameRate); % prev version: 1/cfg.monitorRefresh*20*6
+data = resample_ssvep(cfg,data);
+
+% cfg.trimdur = 5*(24/actualFrameRate); 
+% 
+% % Lets use six. 3.2s chunks. 6 chunks per trial. 10 A-cycles and 8 V-cycles.
+% cfg.epochdur = 10*(24/actualFrameRate); 
+
+
 %TODO: add code to read these values from the sesion info.
 %We are going to resample the data to be an integer number of samples per
 %cycle with a fixed time from the cycle start tag. 
 data = resample_steadystate(cfg,data);
 
+% Get neighbours
 cfg.layout = 'biosemi128.lay';
 cfg.method = 'distance';
 cfg.neighbours = ft_prepare_neighbours(cfg, data);
 
+% Repair channels and remove channels and trials
 cfg.method = 'summary';
 cfg.keepchannel = 'repair'; % had to modify ft_rejectvisual line 343 so that layout was taken into account
 [data] = ft_rejectvisual(cfg, data); % if I want to change the way how the channels are interpolated then will have to do channel repair separately (will also not have to change the rejectvisual function)
 
 
- cfg.channel =  {'C28','C29','C30','C16','C17','C18','C4','C21','D4','D23','D19','A1','B22','B26','B4','A19','A7','A15','A23','A28','EXG2', 'EXG3','EXG4'}; % {'fp1','fp2','p4','fz','f3','t7','c3','cz','c4','t8','p4','pz','p3','o1','oz','o2'}
- cfg.viewmode = 'vertical';
- cfg = ft_databrowser(cfg,data);
- cfg.artfctdef.reject = 'complete';
- 
- [cleanData] = ft_rejectartifact(cfg, data);
- 
+cfg.channel =  {'C28','C29','C30','C16','C17','C18','C4','C21','D4','D23','D19','A1','B22','B26','B4','A19','A7','A15','A23','A28','EXG2', 'EXG3','EXG4'}; % {'fp1','fp2','p4','fz','f3','t7','c3','cz','c4','t8','p4','pz','p3','o1','oz','o2'}
+cfg.viewmode = 'vertical';
+cfg = ft_databrowser(cfg,data);
+cfg.artfctdef.reject = 'complete';
 
+% Remove trl field if it exists... reject artifact doesnt seem to allow it
+if isfield(cfg, 'trl')
+    cfg = rmfield(cfg, 'trl');
+end
+
+[cleanData] = ft_rejectartifact(cfg, data);
+
+if ~exist(dataOut, 'dir')
+    mkdir(dataOut); 
+end
+
+save([dataOut eegFiles(1).name(1:end-4) '_clean'],'cleanData','cfg')
 
 
 %Now that we have cycles with an equal number of samples we can combine the
 %cycles together to form "epochs", an epoch forms the base time window used
-%for the fourier transform.  These are 
+%for the fourier transform.  
 
-%The values beow should be better designed. Ideally these should get picked when the
-%paradigm is created. Gotta be careful here that everything works out 
-
+% Trials are 22.4s long: 70 A-cycles and 56 V-cycles 
+% Trim 1.6s from the start and end (19.2s left: 60 A-cycles and 48 V-cycles)
+% Gives us divisors: 2,3,4,6,12
 cfg.trimdur = 5*(24/actualFrameRate); 
-cfg.epochdur   = 10*(24/actualFrameRate); 
 
-% We can calculate 
-% 
-data = create_epochs(cfg,data);
+% Lets use six. 3.2s chunks. 6 chunks per trial. 10 A-cycles and 8 V-cycles.
+cfg.epochdur = 10*(24/actualFrameRate); 
 
-%% Interpolation and epoch rejection....
+% Create epochs
+data = create_epochs(cfg,cleanData);
 
 % cfg.vartrllength = 2;
 % [timelockEpoch] = ft_timelockanalysis(cfg, data);
 
-%remove the extra channels. 
+% Remove the extra channels. 
 cfg.channel =  {'eeg'};%{'all','-unkown','-GSR1', '-GSR2','-Erg2','-Resp','-Plet','-Temp', '-Status'};
 dataEeg = ft_selectdata(cfg,data);
 
-
 %Do the steadystate analysis
-cfg.f1hz = actualFrameRate/24; %TODO: pull this from session files. 
-cfg.f2hz = actualFrameRate/30;
-% cfg.f1hz = 75/30; %TODO: pull this from session files. 
+
+%cfg.f1hz = actualFrameRate/24; %TODO: pull this from session files. Not the pilot one, we switched the Hz
+%cfg.f2hz = actualFrameRate/30;
+
+cfg.f1hz = ptbCorgiInfo.experimentData(1).trialData.audio_freq;
+cfg.f2hz = ptbCorgiInfo.experimentData(1).trialData.achievedFreq;
+
 
 allcond = unique(dataEeg.trialinfo(:,1));
 for cond=1:length(allcond)
