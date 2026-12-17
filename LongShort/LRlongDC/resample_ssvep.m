@@ -21,13 +21,13 @@ dataRes = ft_resampledata(resampleCfg, datain);
 
 % redefine the trl (2 s epoch) based on the resampled trial 
 % first remove the pre and post stimulus
-numCyclesPerEpoch = (trialLengthSecs-preStimDuration*2) / epochLengthSecs;
+numCyclesPerEpoch = round((trialLengthSecs-preStimDuration*2) / epochLengthSecs);
 for iTrial = 1:length(datain.trial)
     condition = datain.trialinfo(iTrial);
     for iCycle = 1:numCyclesPerEpoch
         begsample = round((preStimDuration*newFs+1)+epochLengthSecs*newFs*(iCycle-1)) + trialLengthSecs*newFs*(iTrial-1);
         endsample = begsample + epochLengthSecs*newFs-1;
-        trl(end+1, :) = [begsample endsample offset condition iTrial cycleLength iCycle];
+        trl(end+1, :) = [round(begsample) round(endsample) offset condition iTrial cycleLength iCycle];
     end
 end
         

@@ -100,7 +100,7 @@ cfg.detrend = 'yes';
 
 [data] = ft_preprocessing(cfg); %Load the data and do the above steps. 
 
-%Need to reset the config for resampling
+% Need to reset the config for resampling
 cfg = [];
 
 %Now lets figure out how many EEG channels there are. We will do this by

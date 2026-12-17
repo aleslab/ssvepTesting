@@ -33,6 +33,7 @@ cfg.layout = ft_prepare_layout(tmpcfg);
 
 
 
+
 %
 %configOptions - A structure containing the different options to use for
 %                displaying data
@@ -323,12 +324,27 @@ drawInfoPane()
         condData(condIdx).markH = plot(condData(condIdx).topoAx, condData(condIdx).elecVerts( condData(condIdx).iElec,1), ...
             condData(condIdx).elecVerts( condData(condIdx).iElec,2),...
             'ko','markersize',10,'linewidth',2);
-                
+
+        set(condData(condIdx).markH, ...
+            'HitTest', 'on', ...
+            'PickableParts', 'all', ...
+            'ButtonDownFcn', {@clickedTopo, condIdx});
+        % AB 
+
         
-        set(condData(condIdx).topoH,'ButtonDownFcn',{@clickedTopo,condIdx})
-        set(condData(condIdx).topoAx,'ButtonDownFcn',{@clickedTopo,condIdx})
-       
-        
+        %set(condData(condIdx).topoH,'ButtonDownFcn',{@clickedTopo,condIdx})
+        %set(condData(condIdx).topoAx,'ButtonDownFcn',{@clickedTopo,condIdx})
+       %% ABB
+        % Allow clicks on the topography surface to reach its callback.
+        set(condData(condIdx).topoH, ...
+            'ButtonDownFcn', {@clickedTopo, condIdx}, ...
+            'HitTest', 'on', ...
+            'PickableParts', 'all');
+
+        % Also allow clicks on the axes background.
+        set(condData(condIdx).topoAx, ...
+            'ButtonDownFcn', {@clickedTopo, condIdx}, ...
+            'HitTest', 'on');
     end
 
     function drawInfoPane()
@@ -435,6 +451,14 @@ drawInfoPane()
     end
 
     function clickedTopo(hObject,callbackdata,condIdx)
+
+        function clickedTopo(hObject,callbackdata,condIdx)
+
+            disp('Electrode topography clicked');
+
+            plotData = condData(condIdx);
+            %ABB
+        end
         
         plotData = condData(condIdx);
         
@@ -446,6 +470,7 @@ drawInfoPane()
         
         %Get the index to the nearest clicked electrode
         [distance iE] = min(dist);
+
                
         if iE>=1 && iE<=size(plotData.elecVerts,1),
             
