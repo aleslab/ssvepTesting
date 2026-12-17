@@ -32,7 +32,10 @@ if isempty(eegFiles)
 end
 
 % Make a loop after I fix the preprocessing step....
-cfg.dataset = fullfile(eegFiles(1).folder, eegFiles(1).name);
+
+iFile = 2;
+curFile = eegFiles(iFile);
+cfg.dataset = fullfile(curFile.folder, curFile.name);
 
 %cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261022.bdf');
 %cfg.dataset   =  fullfile(datadir,'av_sync_rse_S01_20261009.bdf');
@@ -51,17 +54,40 @@ cfg.trialdef.ssvepTagVal = 1; %event value to use to video ssvep cycles
 % cfg.trialdef.ssvepTagVal = 2; %event value to use to audio tag ssvep cycles
 % This is a link to a function that does the "trial" chopping and
 % organizing for fieldtrip. 
-cfg.trialfun = 'trialfun_ssvep'; 
+cfg.trialfun = 'trialfun_ssvep_whole'; 
 
 % First define the trials:
 [cfg] = ft_definetrial(cfg);
 
-Now take the trials out of the cfg structure%
-trl = cfg.trl;
+
+% cID = cfg.trl(:,6) == 56; % Stupid 'solution' hard coding...
+% 
+% % I'll need to make this less stupid if we have any missing or extra cycels
+% % for some reason
+% if sum(cID) == (size(cfg.trl,1) / 56) % Stupid hard coding...
+%     cfg.trl = cfg.trl(cID, :); % Removes the duplicate cycles, just gives the total number per trial
+% end
+
+nCyclesExpected = 56;
+
+% Restructure the trial to be rows of trials (150 expected) rather than
+% cycles (150 * 56)
+[trialKey, ~, trialId] = unique(cfg.trl(:,4:5), 'rows', 'stable');
+trl=zeros(0,7);
+for iT = 1:size(trialKey, 1)
+    rows = sortrows(cfg.trl(trialId == iT, :), 1);
+    if size(rows,1) ~= nCyclesExpected
+        fprintf('Dropping cond %d trial %d: %d cycles\n', trialKey(iT,1), trialKey(iT,2), size(rows,1));
+        continue
+    end
+    trl(end+1,:) = [rows(1,1) rows(end,2) 0 trialKey(iT,:) rows(end,2)-rows(1,1)+1 size(rows,1)];
+end
+cfg.trl = trl;
 
 % Trials here gives the number of cycles (56 per trial)
-fprintf('Number of trials: %d\n', size(trl,1));
-fprintf('Samples per trial: %d\n', round(mean(trl(:,2)-trl(:,1))));
+%fprintf('Number of trials: %d\n', size(trl,1));
+%fprintf('Samples per trial: %d\n', round(mean(trl(:,2)-trl(:,1))));
+
 
 cfg.demean        ='no'; % useless with detrend. applies baseline correction to the entire trial by default (or to the specified window in cfg.baselinewindow)
 cfg.reref         = 'yes';
@@ -74,13 +100,8 @@ cfg.detrend = 'yes';
 
 [data] = ft_preprocessing(cfg); %Load the data and do the above steps. 
 
-%Need to reset the config for redefining the trials 
-%I don't remember why. 
+%Need to reset the config for resampling
 cfg = [];
-cfg.trl = trl;
-
-%And finally cut the trials out of the already loaded data. 
-data = ft_redefinetrial(cfg,data);
 
 %Now lets figure out how many EEG channels there are. We will do this by
 %taking out the extra channels we saved. 
@@ -117,20 +138,23 @@ actualFrameRate = ptbCorgiInfo.sessionInfo.expInfo.monRefresh;
 
 
 cfg.newFs = actualFrameRate*6; %Integer number of samples per monitor refresh
+
+% Lets use six. 3.2s chunks. 6 chunks per trial. 10 A-cycles and 8 V-cycles.
 cfg.trialdef.epochLength = 10*(24/actualFrameRate); % size of the window for cutting trials (in seconds)
-cfg.trialdef.preStimDuration =  5*(24/actualFrameRate); % prev version: 1/cfg.monitorRefresh*20*6
+cfg.trialdef.preStimDuration =  5*(24/actualFrameRate); % trim 1.6s from the start and end
+cfg.trialdef.trialLength = cfg.trialdef.epochLength * 7; % duration of each trial
+cfg.trialdef.cycleLength = 24/actualFrameRate; % V-tag 
+cfg.trialdef.preStimDuration =  5*(24/actualFrameRate); 
 data = resample_ssvep(cfg,data);
 
 % cfg.trimdur = 5*(24/actualFrameRate); 
-% 
-% % Lets use six. 3.2s chunks. 6 chunks per trial. 10 A-cycles and 8 V-cycles.
 % cfg.epochdur = 10*(24/actualFrameRate); 
 
 
 %TODO: add code to read these values from the sesion info.
 %We are going to resample the data to be an integer number of samples per
 %cycle with a fixed time from the cycle start tag. 
-data = resample_steadystate(cfg,data);
+%data = resample_steadystate(cfg,data);
 
 % Get neighbours
 cfg.layout = 'biosemi128.lay';
@@ -155,27 +179,32 @@ end
 
 [cleanData] = ft_rejectartifact(cfg, data);
 
+
+% Save cleaned data
 if ~exist(dataOut, 'dir')
     mkdir(dataOut); 
 end
 
-save([dataOut eegFiles(1).name(1:end-4) '_clean'],'cleanData','cfg')
+[~, baseName] = fileparts(curFile.name);
+outFile = fullfile(dataOut, [basename '_clean.mat']);
+save(outFile, 'cleanData','cfg');
+fprintf('Saved %s\n', outFile); 
 
 
 %Now that we have cycles with an equal number of samples we can combine the
 %cycles together to form "epochs", an epoch forms the base time window used
 %for the fourier transform.  
 
-% Trials are 22.4s long: 70 A-cycles and 56 V-cycles 
-% Trim 1.6s from the start and end (19.2s left: 60 A-cycles and 48 V-cycles)
-% Gives us divisors: 2,3,4,6,12
-cfg.trimdur = 5*(24/actualFrameRate); 
-
-% Lets use six. 3.2s chunks. 6 chunks per trial. 10 A-cycles and 8 V-cycles.
-cfg.epochdur = 10*(24/actualFrameRate); 
-
-% Create epochs
-data = create_epochs(cfg,cleanData);
+% % Trials are 22.4s long: 70 A-cycles and 56 V-cycles 
+% % Trim 1.6s from the start and end (19.2s left: 60 A-cycles and 48 V-cycles)
+% % Gives us divisors: 2,3,4,6,12
+% cfg.trimdur = 5*(24/actualFrameRate); 
+% 
+% % Lets use six. 3.2s chunks. 6 chunks per trial. 10 A-cycles and 8 V-cycles.
+% cfg.epochdur = 10*(24/actualFrameRate); 
+% 
+% % Create epochs
+% data = create_epochs(cfg,cleanData);
 
 % cfg.vartrllength = 2;
 % [timelockEpoch] = ft_timelockanalysis(cfg, data);
