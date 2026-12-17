@@ -54,7 +54,7 @@ cfg.trialdef.ssvepTagVal = 1; %event value to use to video ssvep cycles
 % cfg.trialdef.ssvepTagVal = 2; %event value to use to audio tag ssvep cycles
 % This is a link to a function that does the "trial" chopping and
 % organizing for fieldtrip. 
-cfg.trialfun = 'trialfun_ssvep_whole'; 
+cfg.trialfun = 'trialfun_ssvep'; 
 
 % First define the trials:
 [cfg] = ft_definetrial(cfg);
